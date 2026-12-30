@@ -14,9 +14,10 @@
  * workflow uses for the host platform, unless the caller already passed
  * `--features` / `-f`.
  *
- * Escape hatch: `YAMES_DEV_NO_LLM=1` skips the injection. The LLM build
- * needs cmake, libclang and (off macOS) the Vulkan SDK, and costs a long
- * first compile — someone changing only CSS should not have to pay that.
+ * THIS FORK BUILDS WITHOUT THE MODEL BY DEFAULT. The injection is opt-in:
+ * set `YAMES_DEV_LLM=1` to get it. The LLM build needs the Vulkan SDK off
+ * macOS and costs a long first compile, and this fork does not ship the
+ * model. Without it the coach runs on its template engine.
  *
  * CI is unaffected: `release.yml` runs `tauriScript: npx tauri` and
  * passes its own `--features`, so it never goes through this file.
@@ -36,7 +37,7 @@ const FEATURE = process.platform === "darwin" ? "coach-llm-metal" : "coach-llm-v
 const subcommand = argv.find((a) => !a.startsWith("-"));
 const wantsFeatureInjection =
   (subcommand === "dev" || subcommand === "build") &&
-  process.env.YAMES_DEV_NO_LLM !== "1" &&
+  process.env.YAMES_DEV_LLM === "1" &&
   !argv.some((a) => a === "-f" || a === "--features" || a.startsWith("--features="));
 
 const args = [...argv];
@@ -47,7 +48,7 @@ if (wantsFeatureInjection) {
   // forwarded to cargo by the CLI, so appending would land in the wrong
   // argument list.
   args.splice(args.indexOf(subcommand) + 1, 0, "--features", FEATURE);
-  console.log(`[tauri] building with --features ${FEATURE} (YAMES_DEV_NO_LLM=1 to skip)`);
+  console.log(`[tauri] building with --features ${FEATURE} (YAMES_DEV_LLM=1 is set)`);
 
   if (process.platform === "win32") {
     // Both discovered the hard way in T01 and encoded in
@@ -104,21 +105,26 @@ if (wantsFeatureInjection) {
           "[tauri] The Vulkan SDK is required for the coach-llm-vulkan build and was not found.\n" +
             "        Install it from https://vulkan.lunarg.com/sdk/home#windows, then open a NEW\n" +
             "        terminal so it picks up VULKAN_SDK.\n" +
-            "        To build without the coach instead:  YAMES_DEV_NO_LLM=1 npm run tauri dev",
+            "        To build without the model instead, unset YAMES_DEV_LLM.",
         );
         process.exit(1);
       }
     }
+  }
+}
 
-    // Same failure shape, different crate: aubio-sys' bindgen needs
-    // libclang and reports its absence just as unhelpfully.
-    if (!env.LIBCLANG_PATH) {
-      const llvm = "C:\\Program Files\\LLVM\\bin";
-      if (existsSync(join(llvm, "libclang.dll"))) {
-        env.LIBCLANG_PATH = llvm;
-        console.log(`[tauri] LIBCLANG_PATH=${llvm} (found on disk; your shell did not have it)`);
-      }
-    }
+// aubio-sys' bindgen needs libclang on EVERY build, with or without the
+// model, and reports its absence unhelpfully. Recover it from disk.
+if ((subcommand === "dev" || subcommand === "build") && process.platform === "win32" && !env.LIBCLANG_PATH) {
+  const llvm = "C:\\Program Files\\LLVM\\bin";
+  if (existsSync(join(llvm, "libclang.dll"))) {
+    env.LIBCLANG_PATH = llvm;
+    console.log(`[tauri] LIBCLANG_PATH=${llvm} (found on disk; your shell did not have it)`);
+  } else {
+    console.warn(
+      "[tauri] libclang.dll not found in C:\\Program Files\\LLVM\\bin and LIBCLANG_PATH is unset.\n" +
+        "        aubio-sys needs it: install LLVM 17 (bindgen 0.58 rejects clang 18+).",
+    );
   }
 }
 
