@@ -408,9 +408,34 @@ export function useSetlistSession({
     if (runningStepId) setSelectedStepId(runningStepId);
   }, [runningStepId]);
 
-  // The mirror. Engine → selected step, while stopped.
+  /*
+   * Coming back to the setlist tab puts the selected step back on the engine.
+   *
+   * The setlist stays loaded when you switch to another tab, and the engine is
+   * shared: whatever you set on the Metronome tab is still on it when you
+   * return. Without this, the mirror below would read that straight into the
+   * selected step, which is the side effect the mirror's tab guard exists to
+   * prevent. Held until playback stops, because switching tabs stops it a
+   * moment after the view changes.
+   */
+  const owesApply = useRef(false);
+  useEffect(() => {
+    if (view !== "setlist") {
+      owesApply.current = true;
+      return;
+    }
+    if (!owesApply.current || !setlist || !selectedStepId || isPlaying) return;
+    owesApply.current = false;
+    const step = setlist.steps.find((s) => s.id === selectedStepId);
+    if (step) applyAndAwait(step);
+  }, [view, setlist, selectedStepId, isPlaying, applyAndAwait]);
+
+  // The mirror. Engine → selected step, while stopped, and only on the
+  // setlist tab: the Metronome tab's controls drive the same engine, and
+  // they must not edit a step you cannot see.
   const engineSignature = stateSignature(state);
   useEffect(() => {
+    if (view !== "setlist" || owesApply.current) return;
     if (!setlist || !selectedStepId || isPlaying) return;
     if (awaiting.current !== null) {
       // Still catching up to something we pushed. Only the arrival of that
@@ -443,7 +468,7 @@ export function useSetlistSession({
           }
         : current,
     );
-  }, [setlist, selectedStepId, isPlaying, engineSignature, state]);
+  }, [view, setlist, selectedStepId, isPlaying, engineSignature, state]);
 
   const loadSetlist = useCallback(
     (next: Setlist) => {

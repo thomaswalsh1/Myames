@@ -133,13 +133,76 @@ describe("useSetlistSession", () => {
     });
     // The engine confirms step one, then the user turns the tempo up.
     const settled = { ...DEFAULT_TEST_STATE, bpm: 70, subdivision: 1, soundType: "click", volume: 0.7 };
-    rerender({ state: settled, isPlaying: false });
-    rerender({ state: { ...settled, bpm: 84 }, isPlaying: false });
+    // Loading a setlist takes the app to the setlist tab, the only tab the
+    // mirror runs on.
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    rerender({ state: { ...settled, bpm: 84 }, isPlaying: false, tab: "setlist" });
 
     expect(result.current.setlist?.steps[0].bpm).toBe(84);
     expect(result.current.dirty).toBe(true);
     // And only the selected step moved.
     expect(result.current.setlist?.steps[1].bpm).toBe(96);
+  });
+
+  it("the Metronome tab's controls do not edit the setlist's selected step", async () => {
+    // The setlist stays loaded when you switch tabs, and the engine is shared.
+    // Turning the tempo on the Metronome tab used to be read back into the
+    // step you had selected on the Setlist tab.
+    const { result, rerender } = mount();
+    await act(async () => {
+      result.current.loadSetlist(CHAIN);
+    });
+    const settled = { ...DEFAULT_TEST_STATE, bpm: 70, subdivision: 1, soundType: "click", volume: 0.7 };
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    rerender({ state: settled, isPlaying: false, tab: "beat" });
+    rerender({
+      state: { ...settled, bpm: 140, subdivision: 2, soundType: "wood" },
+      isPlaying: false,
+      tab: "beat",
+    });
+
+    expect(result.current.setlist?.steps[0]).toMatchObject({ bpm: 70, subdivision: 1, soundType: "click" });
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it("coming back to the setlist tab puts the step on the engine, not the metronome into the step", async () => {
+    const { result, rerender } = mount();
+    await act(async () => {
+      result.current.loadSetlist(CHAIN);
+    });
+    const settled = { ...DEFAULT_TEST_STATE, bpm: 70, subdivision: 1, soundType: "click", volume: 0.7 };
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    const metronome = { ...settled, bpm: 140 };
+    rerender({ state: metronome, isPlaying: false, tab: "beat" });
+    mockInvoke.mockClear();
+
+    // Back on the setlist tab, with the engine still on the metronome's tempo.
+    rerender({ state: metronome, isPlaying: false, tab: "setlist" });
+    expect(lastCall("set_bpm")).toEqual({ bpm: 70 });
+    expect(result.current.setlist?.steps[0].bpm).toBe(70);
+    // The engine catches up, and the step is still clean.
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    expect(result.current.setlist?.steps[0].bpm).toBe(70);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it("coming back while playback is still stopping waits for it before re-applying the step", async () => {
+    // Switching tabs stops playback a moment after the view changes.
+    const { result, rerender } = mount();
+    await act(async () => {
+      result.current.loadSetlist(CHAIN);
+    });
+    const settled = { ...DEFAULT_TEST_STATE, bpm: 70, subdivision: 1, soundType: "click", volume: 0.7 };
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    const metronome = { ...settled, bpm: 140 };
+    rerender({ state: metronome, isPlaying: true, tab: "beat" });
+    rerender({ state: metronome, isPlaying: true, tab: "setlist" });
+    mockInvoke.mockClear();
+    rerender({ state: metronome, isPlaying: false, tab: "setlist" });
+
+    expect(lastCall("set_bpm")).toEqual({ bpm: 70 });
+    expect(result.current.setlist?.steps[0].bpm).toBe(70);
+    expect(result.current.dirty).toBe(false);
   });
 
   it("stops mirroring while the setlist runs — the runner owns the engine then", async () => {
@@ -162,8 +225,8 @@ describe("useSetlistSession", () => {
       result.current.loadSetlist(CHAIN);
     });
     const settled = { ...DEFAULT_TEST_STATE, bpm: 70, subdivision: 1, soundType: "click", volume: 0.7 };
-    rerender({ state: settled, isPlaying: false });
-    rerender({ state: { ...settled, bpm: 200 }, isPlaying: false });
+    rerender({ state: settled, isPlaying: false, tab: "setlist" });
+    rerender({ state: { ...settled, bpm: 200 }, isPlaying: false, tab: "setlist" });
     expect(result.current.dirty).toBe(true);
 
     await act(async () => {
