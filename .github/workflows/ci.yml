@@ -11,9 +11,8 @@ on:
     branches: [main]
   pull_request:
 
-# A newer push to the same branch supersedes an in-flight run. The
-# llm-smoke matrix builds llama.cpp from source, so a superseded run is
-# ~15 minutes of runner time nobody will read.
+# A newer push to the same branch supersedes an in-flight run: a
+# superseded run is runner time nobody will read.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -170,7 +169,7 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml $TARGET_ARG \
             --test pitch_fixtures -- --nocapture
 
-  # ROADMAP §5.0.1 — the brain compiles and generates on every shipping
-  # platform. Shared with `release.yml`, which gates publishing on it.
-  llm-smoke:
-    uses: ./.github/workflows/llm-smoke.yml
+  # Upstream ran `llm-smoke.yml` here (the model compiles and generates on
+  # every platform). This fork does not build the model, so CI does not
+  # either. `release.yml` still calls it, since a release is where the
+  # model would ship if it ever comes back.
