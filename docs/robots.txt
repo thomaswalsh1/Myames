@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://yames.app/sitemap.xml
